@@ -23,6 +23,7 @@ Jalankan migration berikut berurutan, masing-masing aman diulang:
 | `migration_013_diajukan_cek_sisa.sql` | tolak ajuan ke DIAJUKAN bila nominal item melebihi sisa pagu uraian (cegah sisa minus) |
 | `migration_014..017` | snapshot dokumen NPD, angkas semester + carryover S1 ke S2 |
 | `migration_018_admin_force_delete_edit_nominal.sql` | RPC admin: hapus permanen pengajuan status apa pun (pagu kembali) + koreksi nominal meski sudah CAIR/SELESAI |
+| `migration_021_tanggal_cair.sql` | tanggal pencairan dipilih admin (`p_dicairkan_at` opsional) — menentukan bulan realisasi tanpa mengubah data lama |
 
 Setelah `migration_012`, isi data PTK dari aplikasi: menu **Data PTK** (hanya admin) —
 pilih bidang, isi nama + NIP penanda tangan. Data ini otomatis dipakai pada
@@ -53,7 +54,8 @@ Jika NPD butuh upload dokumen:
 ## 6. Uji pencairan idempotent
 ```sql
 -- ganti UUID dengan id pengajuan berstatus SIAP_DICAIRKAN
-select public.cairkan_pengajuan('UUID_PENGAJUAN', 'key-unik-001');
+-- parameter ke-3 = tanggal realisasi pilihan admin (opsional; NULL -> now())
+select public.cairkan_pengajuan('UUID_PENGAJUAN', 'key-unik-001', '2025-06-15T12:00:00+07:00');
 -- jalankan 2x dengan key sama -> response kedua {idempotent:true}, tidak double realisasi
 select * from public.v_budget_realisasi limit 5;
 ```

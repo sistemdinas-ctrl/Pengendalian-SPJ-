@@ -60,6 +60,29 @@ const TABLE_ACTIONS = {
   DITOLAK: [],
 };
 
+// Tanggal hari ini menurut WIB (browser bisa saja beda zona waktu).
+function todayJakarta() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+// "YYYY-MM-DD" -> ISO timestamptz jam 12:00 WIB (aman dari geser bulan).
+function tanggalCairToIso(value) {
+  return new Date(`${value}T12:00:00+07:00`).toISOString();
+}
+
+function labelBulanCair(value) {
+  if (!value) return "";
+  return new Date(`${value}T12:00:00+07:00`).toLocaleDateString("id-ID", {
+    month: "long",
+    year: "numeric",
+  });
+}
+
 const STATUS_TONE = {
   DRAFT: "bg-slate-100 text-slate-600 border-slate-300",
   DIAJUKAN: "bg-blue-50 text-blue-700 border-blue-300",
@@ -206,6 +229,7 @@ export default function HistoryPage() {
   const [detailError, setDetailError] = useState("");
 
   const [statusModal, setStatusModal] = useState(null); // {row, to}
+  const [cairTanggal, setCairTanggal] = useState(""); // tanggal realisasi pilihan admin (YYYY-MM-DD)
   const [editModal, setEditModal] = useState(null); // {row}
   const [editTo, setEditTo] = useState("");
   const [catatan, setCatatan] = useState("");
@@ -553,6 +577,7 @@ export default function HistoryPage() {
     setActionError("");
     setCatatan("");
     setRemark("");
+    setCairTanggal(to === "CAIR" ? todayJakarta() : "");
     setStatusModal({ row, to });
   }
 
@@ -657,6 +682,11 @@ export default function HistoryPage() {
   async function submitCairkan() {
     if (!statusModal) return;
     const { row } = statusModal;
+    if (!cairTanggal) {
+      setActionError("Pilih tanggal realisasi dulu.");
+      return;
+    }
+    const tanggalIso = tanggalCairToIso(cairTanggal);
     setActionBusy(true);
     setActionError("");
     try {
@@ -678,11 +708,12 @@ export default function HistoryPage() {
       const { data, error } = await supabase.rpc("cairkan_pengajuan", {
         p_pengajuan_id: row.id,
         p_idempotency_key: key,
+        p_dicairkan_at: tanggalIso,
       });
       if (error) throw error;
       setStatusModal(null);
       const idem = data?.idempotent ? " (sudah pernah dicairkan, tidak ganda)" : "";
-      setActionMsg({ type: "ok", text: `${row.nomor_pengajuan} SELESAI — cair sebesar ${formatRupiah(data?.total ?? row.total_nominal)}, masuk realisasi${idem}.` });
+      setActionMsg({ type: "ok", text: `${row.nomor_pengajuan} SELESAI — cair sebesar ${formatRupiah(data?.total ?? row.total_nominal)}, masuk realisasi ${labelBulanCair(cairTanggal)}${idem}.` });
       await loadAll();
       await openDetail(row.id);
     } catch (err) {
@@ -1571,8 +1602,24 @@ export default function HistoryPage() {
                   <p className="text-[13px] font-medium text-slate-800 mt-0.5 break-words" style={{ overflowWrap: "anywhere" }}>{statusModal.row.nama_npd}</p>
                   <p className="text-[13px] font-semibold text-slate-900 mt-1">{formatRupiah(statusModal.row.total_nominal)}</p>
                 </div>
+                <label className="block text-[13px] font-medium mt-4">
+                  Tanggal realisasi <span className="text-rose-600">*</span>
+                  <input
+                    type="date"
+                    value={cairTanggal}
+                    onChange={(e) => setCairTanggal(e.target.value)}
+                    required
+                    className="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-normal outline-none focus:border-emerald-500"
+                  />
+                </label>
+                {cairTanggal && (
+                  <p className="mt-2 text-[12px] text-slate-500">
+                    Masuk realisasi bulan{" "}
+                    <span className="font-semibold text-slate-700">{labelBulanCair(cairTanggal)}</span>.
+                  </p>
+                )}
                 <p className="text-[13px] text-slate-600 mt-2.5">
-                  Jika <span className="font-semibold">Yes</span>, dana langsung masuk ke realisasi dan status otomatis <span className="font-semibold">SELESAI</span>.
+                  Jika <span className="font-semibold">Yes</span>, dana masuk ke realisasi sesuai tanggal di atas dan status otomatis <span className="font-semibold">SELESAI</span>. Pencairan yang sudah terlanjur tercatat tidak berubah.
                 </p>
               </>
             ) : statusModal.to === "REVISI" ? (
@@ -1658,7 +1705,7 @@ export default function HistoryPage() {
               <button
                 type="button"
                 onClick={statusModal.to === "CAIR" ? submitCairkan : submitStatusChange}
-                disabled={actionBusy}
+                disabled={actionBusy || (statusModal.to === "CAIR" && !cairTanggal)}
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-white text-sm font-semibold disabled:opacity-60 ${
                   statusModal.to === "CAIR" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-indigo-600 hover:bg-indigo-700"
                 }`}
